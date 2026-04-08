@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YİGİENCE - Fen ve Teknoloji</title>
+    <style>
+        :root { --primary: #2c3e50; --secondary: #3498db; --success: #27ae60; --light: #ecf0f1; --accent: #e67e22; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--light); margin: 0; display: flex; color: #333; }
+        
+        /* Sidebar */
+        .sidebar { width: 260px; background: var(--primary); color: white; height: 100vh; position: fixed; padding: 25px; box-sizing: border-box; }
+        .sidebar h2 { color: var(--secondary); margin-bottom: 30px; }
+        .nav-item { padding: 12px; cursor: pointer; border-radius: 8px; transition: 0.3s; margin-bottom: 5px; background: rgba(255,255,255,0.05); }
+        .nav-item:hover { background: rgba(255,255,255,0.15); }
+
+        /* Main Content */
+        .main-content { margin-left: 260px; padding: 40px; width: calc(100% - 260px); }
+        .dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        .puan-text { font-size: 32px; font-weight: bold; color: var(--success); }
+
+        /* Oyun Alanı */
+        .game-area { background: #fff; padding: 30px; border-radius: 20px; border: 2px solid var(--secondary); text-align: center; }
+        .orbit-container { display: flex; justify-content: space-around; margin-top: 30px; flex-wrap: wrap; }
+        .date-btn { padding: 15px 25px; border: 2px solid var(--secondary); border-radius: 10px; cursor: pointer; font-weight: bold; transition: 0.3s; margin: 10px; }
+        .date-btn:hover { background: var(--secondary); color: white; }
+
+        /* AI Chat */
+        .ai-container { position: fixed; bottom: 20px; right: 20px; width: 320px; background: white; border-radius: 15px; box-shadow: 0 5px 25px rgba(0,0,0,0.2); overflow: hidden; }
+        .ai-header { background: var(--secondary); color: white; padding: 15px; font-weight: bold; }
+        #chat-content { height: 200px; overflow-y: auto; padding: 15px; font-size: 14px; }
+        .ai-input { width: 100%; border: none; border-top: 1px solid #eee; padding: 15px; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+<div class="sidebar">
+    <h2>YİGİENCE</h2>
+    <div id="auth-status"><p>Giriş yapılıyor...</p></div>
+    <hr style="opacity: 0.2; margin: 20px 0;">
+    <div class="nav-item">🏠 Ana Menü</div>
+    <div class="nav-item">🧪 Üniteler</div>
+    <div class="nav-item">🏆 Liderler</div>
+    <button id="login-btn" style="margin-top: 20px; width: 100%; padding: 10px; border-radius: 5px; border: none; background: var(--success); color: white; cursor: pointer; display: none;">Google ile Giriş Yap</button>
+</div>
+
+<div class="main-content">
+    <div class="dashboard-grid">
+        <div class="card">
+            <h3>Puan Durumu</h3>
+            <div id="user-points" class="puan-text">0 XP</div>
+        </div>
+        <div class="card">
+            <h3>Güncel Görev</h3>
+            <p><strong>Ünite 1:</strong> Mevsimlerin Oluşumu</p>
+            <progress value="25" max="100" style="width: 100%;"></progress>
+        </div>
+    </div>
+
+    <div class="game-area" id="game-container">
+        <h2 id="question-text">Soru: Kuzey Yarım Küre'de yaz mevsiminin başladığı tarih hangisidir?</h2>
+        <div class="orbit-container">
+            <div class="date-btn" onclick="checkAnswer('21 Haziran')">21 Haziran</div>
+            <div class="date-btn" onclick="checkAnswer('23 Eylül')">23 Eylül</div>
+            <div class="date-btn" onclick="checkAnswer('21 Aralık')">21 Aralık</div>
+            <div class="date-btn" onclick="checkAnswer('21 Mart')">21 Mart</div>
+        </div>
+        <p id="game-feedback" style="margin-top: 20px; font-weight: bold;"></p>
+    </div>
+</div>
+
+<div class="ai-container">
+    <div class="ai-header">Fen AI Rehberi</div>
+    <div id="chat-content">Merhaba! Ben YİGİENCE. 8. sınıf fen konularında sana yardım etmeye hazırım.</div>
+    <input type="text" class="ai-input" placeholder="Soru sor..." id="ai-query">
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import { getDatabase, ref, set, onValue, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyCCli5WuQp2kSIhV7xYu7yAGEPFHr90zhY",
+        authDomain: "yigience-platform.firebaseapp.com",
+        databaseURL: "https://yigience-platform-default-rtdb.europe-west1.firebasedatabase.app/",
+        projectId: "yigience-platform",
+        storageBucket: "yigience-platform.firebasestorage.app",
+        messagingSenderId: "189416862181",
+        appId: "1:189416862181:web:49b21d7bdfdfd9261a3f0c"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth();
+    const db = getDatabase(app);
+    const provider = new GoogleAuthProvider();
+
+    let currentUser = null;
+
+    onAuthStateChanged(auth, (user) => {
+        const authStatus = document.getElementById('auth-status');
+        const loginBtn = document.getElementById('login-btn');
+        if (user) {
+            currentUser = user;
+            authStatus.innerHTML = `<p>👤 ${user.displayName}</p>`;
+            loginBtn.style.display = 'none';
+            listenToPoints(user.uid);
+        } else {
+            authStatus.innerHTML = `<p>Lütfen giriş yapın</p>`;
+            loginBtn.style.display = 'block';
+        }
+    });
+
+    document.getElementById('login-btn').onclick = () => signInWithPopup(auth, provider);
+
+    function listenToPoints(uid) {
+        const userRef = ref(db, 'users/' + uid);
+        onValue(userRef, (snapshot) => {
+            const data = snapshot.val();
+            document.getElementById('user-points').innerText = (data ? data.points : 0) + " XP";
+        });
+    }
+
+    // Oyun Mantığı
+    window.checkAnswer = function(answer) {
+        if (!currentUser) {
+            alert("Puan kazanmak için önce giriş yapmalısın!");
+            return;
+        }
+
+        const feedback = document.getElementById('game-feedback');
+        if (answer === '21 Haziran') {
+            feedback.innerText = "✅ Doğru! +50 XP kazandın!";
+            feedback.style.color = "green";
+            updateXP(50);
+        } else {
+            feedback.innerText = "❌ Yanlış cevap, tekrar dene!";
+            feedback.style.color = "red";
+        }
+    }
+
+    function updateXP(amount) {
+        const userRef = ref(db, 'users/' + currentUser.uid + '/points');
+        runTransaction(userRef, (currentPoints) => {
+            return (currentPoints || 0) + amount;
+        });
+    }
+
+    // Basit AI Simülasyonu (Gerçek API bir sonraki adımda)
+    document.getElementById('ai-query').addEventListener('keypress', function (e) {
+        if (e.key === 'Enter') {
+            const query = e.target.value;
+            const chat = document.getElementById('chat-content');
+            chat.innerHTML += `<div><b>Sen:</b> ${query}</div>`;
+            chat.innerHTML += `<div><b>AI:</b> Bu harika bir soru! 8. sınıf müfredatına göre bu konuyu hemen açıklayabilirim... (API bağlantısı bekleniyor)</div>`;
+            e.target.value = "";
+            chat.scrollTop = chat.scrollHeight;
+        }
+    });
+</script>
+
+</body>
+</html>
